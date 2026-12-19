@@ -214,7 +214,7 @@ jobs:
         os:
           - ubuntu-24.04
           - macos-15
-          - windows-2025
+          - windows-2025-vs2026
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -283,7 +283,7 @@ Linux では NVIDIA の公式リポジトリから CUDA Toolkit をインスト�
 - uses: shiguredo/github-actions/.github/actions/setup-cuda-toolkit@main
   id: cuda
   with:
-    cuda_version: 12.9.1
+    cuda_version: 13.5.1
     platform: ubuntu-24.04
 ```
 
@@ -291,8 +291,8 @@ Linux では NVIDIA の公式リポジトリから CUDA Toolkit をインスト�
 
 | 名前 | 説明 | 必須 | デフォルト |
 |------|------|------|------------|
-| `cuda_version` | CUDA バージョン（例: `12.9.1`） | ✓ | - |
-| `platform` | プラットフォーム（`ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-26.04`, `windows-2022`, `windows-2025`） | ✓ | - |
+| `cuda_version` | CUDA バージョン（例: `13.5.1`） | ✓ | - |
+| `platform` | プラットフォーム（`ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-26.04`, `windows-2022`, `windows-2025-vs2026`） | ✓ | - |
 | `use-cache` | CUDA インストールをキャッシュするか（`true`/`false`） | - | `true` |
 
 #### 出力
@@ -308,12 +308,14 @@ Linux では NVIDIA の公式リポジトリから CUDA Toolkit をインスト�
 
 **Ubuntu 22.04 / 24.04 / Windows:**
 
-- CUDA 12.x: `12.5.1`, `12.6.0`, `12.6.1`, `12.6.2`, `12.6.3`, `12.8.0`, `12.8.1`, `12.9.0`, `12.9.1`
-- CUDA 13.x: `13.0.0`, `13.0.1`, `13.0.2`, `13.1.0`, `13.1.1`, `13.2.0`, `13.2.1`, `13.3.0`, `13.3.1`
+- CUDA 12.x: `12.5.1`, `12.6.0`, `12.6.1`, `12.6.2`, `12.6.3`, `12.8.0`, `12.8.1`, `12.8.2`, `12.9.0`,
+  `12.9.1`, `12.9.2`
+- CUDA 13.x: `13.0.0`, `13.0.1`, `13.0.2`, `13.0.3`, `13.1.0`, `13.1.1`, `13.1.2`, `13.2.0`, `13.2.1`, `13.2.2`,
+  `13.3.0`, `13.3.1`, `13.4.1`, `13.4.2`, `13.4.3`, `13.5.0`, `13.5.1`
 
 **Ubuntu 26.04:**
 
-- CUDA 13.x: `13.3.0`, `13.3.1`
+- CUDA 13.x: `13.3.0`, `13.3.1`, `13.4.1`, `13.4.2`, `13.4.3`, `13.5.0`, `13.5.1`
 
 **注意:**
 
@@ -347,7 +349,7 @@ jobs:
       - uses: shiguredo/github-actions/.github/actions/setup-cuda-toolkit@main
         id: cuda
         with:
-          cuda_version: 12.9.1
+          cuda_version: 13.5.1
           platform: ubuntu-24.04
 
       - name: Verify CUDA installation
@@ -379,13 +381,13 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: ubuntu-24.04
-            cuda_version: 12.9.1
+            cuda_version: 12.9.2
           - os: ubuntu-24.04
             platform: ubuntu-24.04
-            cuda_version: 13.0.2
+            cuda_version: 13.5.1
           - os: ubuntu-22.04
             platform: ubuntu-22.04
-            cuda_version: 12.8.1
+            cuda_version: 12.8.2
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -415,15 +417,15 @@ on: [push, pull_request]
 
 jobs:
   build:
-    runs-on: windows-2025
+    runs-on: windows-2025-vs2026
     steps:
       - uses: actions/checkout@v6
 
       - uses: shiguredo/github-actions/.github/actions/setup-cuda-toolkit@main
         id: cuda
         with:
-          cuda_version: 12.9.1
-          platform: windows-2025
+          cuda_version: 13.5.1
+          platform: windows-2025-vs2026
           use-cache: 'true'
 
       - name: Show cache status
@@ -435,13 +437,15 @@ jobs:
       - name: Verify CUDA installation
         shell: pwsh
         run: |
-          $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9.1\bin;$env:PATH"
+          $cudaPath = "${{ steps.cuda.outputs.cuda_path }}" -replace '/', '\'
+          $env:PATH = "${cudaPath}\bin;${cudaPath}\bin\x64;${cudaPath}\nvvm\bin;${cudaPath}\nvvm\bin\x64;$env:PATH"
           nvcc --version
 
       - name: Build
         shell: pwsh
         run: |
-          $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9.1\bin;$env:PATH"
+          $cudaPath = "${{ steps.cuda.outputs.cuda_path }}" -replace '/', '\'
+          $env:PATH = "${cudaPath}\bin;${cudaPath}\bin\x64;${cudaPath}\nvvm\bin;${cudaPath}\nvvm\bin\x64;$env:PATH"
           # ビルドコマンド
           make build
 ```

@@ -19,25 +19,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Ubuntu 26.04 (NVIDIA 公式リポジトリは 13.3.x のみ)
+          # Ubuntu 26.04 (NVIDIA 公式リポジトリは 13.3.0 以降のみ)
           - os: ubuntu-26.04
             platform: ubuntu-26.04
-            cuda_version: "13.3.1"
+            cuda_version: "13.5.1"
 
           # Ubuntu 24.04
           - os: ubuntu-24.04
             platform: ubuntu-24.04
-            cuda_version: "12.9.1"
+            cuda_version: "12.9.2"
 
-          # Ubuntu 24.04 with CUDA 13.3
+          # Ubuntu 24.04 with CUDA 13.5
           - os: ubuntu-24.04
             platform: ubuntu-24.04
-            cuda_version: "13.3.0"
+            cuda_version: "13.5.1"
 
           # Ubuntu 22.04
           - os: ubuntu-22.04
             platform: ubuntu-22.04
-            cuda_version: "12.8.1"
+            cuda_version: "12.8.2"
 
     steps:
       - name: Checkout repository
@@ -53,23 +53,23 @@ jobs:
 
       - name: Verify CUDA installation
         run: |
-          echo "CUDA path: ${{ steps.setup-cuda.outputs.cuda_path }}"
+          echo "CUDA パス: ${{ steps.setup-cuda.outputs.cuda_path }}"
 
           # nvcc の存在確認
           if [ -f "/usr/local/cuda/bin/nvcc" ]; then
-            echo "nvcc found"
+            echo "nvcc が見つかりました"
             /usr/local/cuda/bin/nvcc --version
           else
-            echo "Error: nvcc not found"
+            echo "エラー: nvcc が見つかりません"
             exit 1
           fi
 
           # CUDA ライブラリの確認
           if [ -d "/usr/local/cuda/lib64" ]; then
-            echo "CUDA libraries found"
+            echo "CUDA ライブラリが見つかりました"
             ls -la /usr/local/cuda/lib64/ | head -20
           else
-            echo "Error: CUDA libraries not found"
+            echo "エラー: CUDA ライブラリが見つかりません"
             exit 1
           fi
 
@@ -80,12 +80,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Windows 2022 では CUDA 12.x を検証する
           - os: windows-2022
             platform: windows-2022
-            cuda_version: "12.8.1"
-          - os: windows-2025
-            platform: windows-2025
-            cuda_version: "12.9.1"
+            cuda_version: "12.9.2"
+          # Windows 2025 では最新の CUDA 13.5 を検証する
+          - os: windows-2025-vs2026
+            platform: windows-2025-vs2026
+            cuda_version: "13.5.1"
 
     steps:
       - name: Checkout repository
@@ -102,19 +104,74 @@ jobs:
       - name: Verify CUDA setup
         shell: pwsh
         run: |
-          Write-Host "CUDA path: ${{ steps.setup-cuda.outputs.cuda_path }}"
-          Write-Host "Cache hit: ${{ steps.setup-cuda.outputs.cache-hit }}"
+          Write-Host "CUDA パス: ${{ steps.setup-cuda.outputs.cuda_path }}"
+          Write-Host "キャッシュヒット: ${{ steps.setup-cuda.outputs.cache-hit }}"
 
           # cuda.version ファイルの確認
-          $cudaPath = "${{ steps.setup-cuda.outputs.cuda_path }}"
+          $cudaPath = "${{ steps.setup-cuda.outputs.cuda_path }}" -replace '/', '\'
           $versionFile = Join-Path $cudaPath "cuda.version"
 
           if (Test-Path $versionFile) {
-            Write-Host "cuda.version file found"
+            Write-Host "cuda.version ファイルが見つかりました"
             Get-Content $versionFile
           } else {
-            Write-Host "Error: cuda.version file not found at ${versionFile}"
+            Write-Host "エラー: cuda.version ファイルが見つかりません: ${versionFile}"
             exit 1
+          }
+
+          # nvcc の存在確認
+          $nvccPath = Join-Path $cudaPath "bin\nvcc.exe"
+          if (Test-Path $nvccPath) {
+            # nvcc が NVVM などを参照できるよう、CUDA の実行ファイル置き場を PATH に追加する
+            $env:PATH = "${cudaPath}\bin;${cudaPath}\bin\x64;${cudaPath}\nvvm\bin;${cudaPath}\nvvm\bin\x64;$env:PATH"
+            Write-Host "nvcc が見つかりました: ${nvccPath}"
+            & $nvccPath --version
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "エラー: nvcc の実行に失敗しました"
+              exit 1
+            }
+          } else {
+            Write-Host "エラー: nvcc が見つかりません: ${nvccPath}"
+            exit 1
+          }
+
+          # NVVM の確認 (CUDA 12.x は nvcc 内、CUDA 13.x は libnvvm コンポーネントからコピーされる)
+          $ciccPath = Join-Path $cudaPath "nvvm\bin\cicc.exe"
+          if (Test-Path $ciccPath) {
+            Write-Host "NVVM (cicc.exe) が見つかりました: ${ciccPath}"
+          } else {
+            Write-Host "エラー: NVVM (cicc.exe) が見つかりません: ${ciccPath}"
+            exit 1
+          }
+
+          # CRT ヘッダーの確認 (CUDA 13.x は cuda_crt コンポーネントからコピーされる)
+          $crtHeader = Join-Path $cudaPath "include\crt\host_config.h"
+          $legacyCrtHeader = Join-Path $cudaPath "include\host_config.h"
+          if ((Test-Path $crtHeader) -or (Test-Path $legacyCrtHeader)) {
+            Write-Host "CRT ヘッダーが見つかりました"
+          } else {
+            Write-Host "エラー: CRT ヘッダーが見つかりません"
+            exit 1
+          }
+
+          # CCCL ヘッダーの確認 (CUDA のバージョンによって配置先が異なる)
+          $ccclHeader = Join-Path $cudaPath "include\nv\target"
+          if (Test-Path $ccclHeader) {
+            Write-Host "CCCL ヘッダーが見つかりました: ${ccclHeader}"
+          } else {
+            Write-Host "エラー: CCCL ヘッダーが見つかりません: ${ccclHeader}"
+            exit 1
+          }
+
+          # 開発用ヘッダーの確認
+          foreach ($header in @("cublas_v2.h", "curand.h", "nvrtc.h", "nvml.h")) {
+            $headerPath = Join-Path $cudaPath "include\$header"
+            if (Test-Path $headerPath) {
+              Write-Host "ヘッダーが見つかりました: ${headerPath}"
+            } else {
+              Write-Host "エラー: ヘッダーが見つかりません: ${headerPath}"
+              exit 1
+            }
           }
 
   test-windows-cache:
@@ -125,12 +182,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Windows 2022 では CUDA 12.x を検証する
           - os: windows-2022
             platform: windows-2022
-            cuda_version: "12.8.1"
-          - os: windows-2025
-            platform: windows-2025
-            cuda_version: "12.9.1"
+            cuda_version: "12.9.2"
+          # Windows 2025 では最新の CUDA 13.5 を検証する
+          - os: windows-2025-vs2026
+            platform: windows-2025-vs2026
+            cuda_version: "13.5.1"
 
     steps:
       - name: Checkout repository
@@ -148,10 +207,10 @@ jobs:
         shell: pwsh
         run: |
           $cacheHit = "${{ steps.setup-cuda.outputs.cache-hit }}"
-          Write-Host "Cache hit: ${cacheHit}"
+          Write-Host "キャッシュヒット: ${cacheHit}"
 
           if ($cacheHit -eq "true") {
-            Write-Host "Cache was successfully used"
+            Write-Host "キャッシュが利用されました"
           } else {
-            Write-Host "Warning: Cache was not used (this might be expected on first run)"
+            Write-Host "警告: キャッシュが利用されませんでした (初回実行時は想定内です)"
           }
